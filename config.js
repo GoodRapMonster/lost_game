@@ -29,6 +29,40 @@ const CONFIG = Object.freeze({
     phaseTwoSpeed: 48,
     phaseTwoTiming: 0.8,
     openingDelay: 1.8,
+    hitReaction: {
+      wobble: {
+        duration: 0.35,
+        scaleX: 0.82,
+        scaleY: 1.2,
+        scaleXV: -2.2,
+        scaleYV: 2.4,
+        stiffness: 1080,
+        damping: 17,
+        knockbackPixels: 4,
+        knockbackDuration: 0.14
+      },
+      flash: {
+        whiteDuration: 0.06,
+        tintDuration: 0.24
+      },
+      particles: {
+        minCount: 8,
+        maxCount: 12,
+        gravity: 980,
+        puddleDuration: 4.5,
+        maxPuddles: 48
+      },
+      poise: {
+        max: 480,
+        damagePerHit: 80,
+        regenRate: 28,
+        regenDelay: 2.5,
+        staggerDuration: 1.2,
+        hitstop: 0.045,
+        shakeDuration: 0.65,
+        shakeIntensity: 12
+      }
+    },
     attacks: {
       spew: { name: "BILE SPEW", warning: 1.25, active: 0.55, recovery: 1.35, damage: 15, range: 290, height: 68 },
       slam: { name: "FLESH SLAM", warning: 1.3, active: 0.4, recovery: 1.5, damage: 20, range: 410, height: 48 },
