@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <title>Hollow Below — Boss Fight</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <a class="brand" href="./" aria-label="Hollow Below home"><span class="brand-mark">✦</span> HOLLOW BELOW</a>
+      <span class="build"><span class="build-dot"></span> BOSS FIGHT <span class="build-number">/ 02</span></span>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow"><span>01</span> THE DESCENT BEGINS</p>
+        <h1>A little knight.<br><em>A big problem.</em></h1>
+      </div>
+      <p class="intro-copy">Read the warnings, dodge the bile, and find your opening. Your very unpleasant acquaintance is waiting.</p>
+    </section>
+
+    <section class="game-section" aria-label="Boss fight">
+      <div class="game-topline"><span>THE HOLLOW <span class="divider">/</span> THE ENCOUNTER</span><span class="status"><span class="status-dot"></span> COMBAT LIVE</span></div>
+      <div class="canvas-wrap">
+        <canvas id="game" width="960" height="480" aria-label="Side-view boss fight. Use A and D or arrow keys to move, space to jump, shift to dodge, J to attack, and H to toggle hitboxes."></canvas>
+        <div id="loading" class="loading" role="status">PREPARING THE DEPTHS<span>...</span></div>
+        <div id="result" class="result" role="status" hidden>
+          <p id="result-label" class="result-label"></p>
+          <h2 id="result-title"></h2>
+          <p id="result-message"></p>
+          <button id="restart" type="button">FIGHT AGAIN <span>↗</span></button>
+          <p class="result-key">OR PRESS R</p>
+        </div>
+      </div>
+      <div class="game-bottomline"><span><span class="tiny-diamond">◆</span> DODGE THROUGH DANGER · HOLD J TO SWING</span><span id="debug-status">HITBOXES OFF</span></div>
+    </section>
+
+    <section class="instructions">
+      <div class="instructions-heading">
+        <p class="eyebrow"><span>02</span> KNOW YOUR MOVES</p>
+        <h2>Find your opening.</h2>
+        <p>Red zones warn of an attack. Jump or dodge through danger, then strike while the beast recovers.</p>
+      </div>
+      <div class="keys">
+        <div class="key-item"><span><kbd>A</kbd><kbd>D</kbd> <small>OR</small> <kbd>←</kbd><kbd>→</kbd></span><strong>Move</strong></div>
+        <div class="key-item"><span><kbd>SPACE</kbd> <small>OR</small> <kbd>W</kbd></span><strong>Jump</strong></div>
+        <div class="key-item"><span><kbd>SHIFT</kbd></span><strong>Dodge</strong></div>
+        <div class="key-item"><span><kbd>J</kbd></span><strong>Attack / hold</strong></div>
+        <div class="key-item"><span><kbd>H</kbd></span><strong>Hitboxes</strong></div>
+        <div class="key-item"><span><kbd>R</kbd></span><strong>Reset</strong></div>
+      </div>
+    </section>
+
+    <div class="touch-controls" aria-label="Touch controls">
+      <div><button data-control="left" aria-label="Move left">←</button><button data-control="right" aria-label="Move right">→</button></div>
+      <div><button data-control="jump">JUMP</button><button data-control="dodge">DODGE</button><button data-control="attack">ATTACK</button><button data-control="reset">RESTART</button></div>
+    </div>
+    <footer><span>AN EXPERIMENT IN BRAVERY <span class="footer-star">✦</span></span><span>BUILT FOR THE BROWSER</span></footer>
+  </main>
+  <script src="config.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
