@@ -30,6 +30,14 @@ const CONFIG = Object.freeze({
     phaseTwoSpeed: 48,
     phaseTwoTiming: 0.8,
     openingDelay: 1.8,
+    maxPoise: 320,
+    poiseDamage: 80,
+    staggerDuration: 1.2,
+    reactionDuration: 0.35,
+    reactionNudge: 4,
+    nudgeRecovery: 0.12,
+    flashDuration: 0.06,
+    tintDuration: 0.2,
     attacks: {
       spew: { name: "BILE SPEW", warning: 1.25, active: 0.55, recovery: 1.35, damage: 55, range: 290, height: 68 },
       slam: { name: "FLESH SLAM", warning: 1.3, active: 0.4, recovery: 1.5, damage: 20, range: 410, height: 48 },
@@ -40,8 +48,13 @@ const CONFIG = Object.freeze({
     particleSpeed: 145,
     particleGravity: 420,
     numberRiseSpeed: 35,
+    fluidSpeed: 130,
+    fluidGravity: 500,
+    stainDuration: 3.5,
     hitPause: 0.045,
     shakeDuration: 0.16,
-    shakeStrength: 5
+    shakeStrength: 5,
+    staggerShakeDuration: 0.5,
+    staggerShakeStrength: 12
   }
 });

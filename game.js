@@ -29,6 +29,7 @@ let debug = false;
 let sprites;
 let previousTime = 0;
 let effects;
+const tintedFrames = new WeakMap();
 
 function reset() {
   player = {
@@ -59,10 +60,15 @@ function reset() {
     direction: -1,
     zone: null,
     hitPlayer: false,
-    flash: 0
+    poise: CONFIG.boss.maxPoise,
+    reactionTime: 0,
+    reactionDirection: 1,
+    reactionColor: "#a6bf57",
+    hitCount: 0,
+    staggerFresh: false
   };
   fightState = "playing";
-  effects = { hitPause: 0, shake: 0, particles: [], numbers: [] };
+  effects = { hitPause: 0, shake: 0, shakeDuration: 0, shakeStrength: 0, particles: [], droplets: [], stains: [], numbers: [] };
   held.clear();
   pressed.clear();
   result.hidden = true;
@@ -188,6 +194,21 @@ function overlaps(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+function contactPoint(sword, body, direction) {
+  const top = Math.max(sword.y, body.y);
+  const bottom = Math.min(sword.y + sword.height, body.y + body.height);
+  return {
+    x: direction > 0 ? Math.max(sword.x, body.x) : Math.min(sword.x + sword.width, body.x + body.width),
+    y: (top + bottom) / 2
+  };
+}
+
+function startShake(duration, strength) {
+  effects.shake = duration;
+  effects.shakeDuration = duration;
+  effects.shakeStrength = strength;
+}
+
 function spawnParticles(x, y, color, count) {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
@@ -207,7 +228,36 @@ function impact(x, y, damage, color) {
   spawnParticles(x, y, color, 12);
   effects.numbers.push({ x, y, damage, color, life: 0.7 });
   effects.hitPause = CONFIG.effects.hitPause;
-  effects.shake = CONFIG.effects.shakeDuration;
+  startShake(CONFIG.effects.shakeDuration, CONFIG.effects.shakeStrength);
+}
+
+function hitBoss(point, damage) {
+  boss.reactionTime = CONFIG.boss.reactionDuration;
+  boss.reactionDirection = player.facing;
+  boss.hitCount++;
+  boss.reactionColor = boss.hitCount % 2 ? "#a6bf57" : "#b84d4d";
+  effects.numbers.push({ x: point.x, y: point.y, damage, color: "#f5e6a3", life: 0.7 });
+  for (let i = 0; i < 10; i++) {
+    const speed = CONFIG.effects.fluidSpeed;
+    effects.droplets.push({
+      x: point.x,
+      y: point.y,
+      vx: player.facing * speed * (0.35 + Math.random() * 0.65),
+      vy: -speed * (0.2 + Math.random() * 0.8),
+      size: 4 + Math.floor(Math.random() * 4),
+      color: i % 3 === 0 ? "#9b493c" : "#a8ad50"
+    });
+  }
+  if (boss.state !== "stagger") {
+    boss.poise = Math.max(0, boss.poise - CONFIG.boss.poiseDamage);
+    if (boss.poise === 0 && boss.health > 0) {
+      boss.state = "stagger";
+      boss.timer = CONFIG.boss.staggerDuration;
+      boss.duration = boss.timer;
+      boss.staggerFresh = true;
+      startShake(CONFIG.effects.staggerShakeDuration, CONFIG.effects.staggerShakeStrength);
+    }
+  }
 }
 
 function updateEffects(dt) {
@@ -219,6 +269,21 @@ function updateEffects(dt) {
     particle.life -= dt;
   }
   effects.particles = effects.particles.filter(particle => particle.life > 0);
+  for (const stain of effects.stains) stain.life -= dt;
+  effects.stains = effects.stains.filter(stain => stain.life > 0);
+  const airborne = [];
+  for (const droplet of effects.droplets) {
+    droplet.x += droplet.vx * dt;
+    droplet.y += droplet.vy * dt;
+    droplet.vy += CONFIG.effects.fluidGravity * dt;
+    if (droplet.x < 0 || droplet.x > CONFIG.world.width) continue;
+    if (droplet.y >= CONFIG.world.groundY) {
+      effects.stains.push({ x: droplet.x, size: droplet.size, color: droplet.color, life: CONFIG.effects.stainDuration });
+    } else {
+      airborne.push(droplet);
+    }
+  }
+  effects.droplets = airborne;
   for (const number of effects.numbers) {
     number.y -= CONFIG.effects.numberRiseSpeed * dt;
     number.life -= dt;
@@ -256,7 +321,20 @@ function beginAttack() {
 }
 
 function updateBoss(dt) {
-  boss.flash = Math.max(0, boss.flash - dt);
+  if (boss.state === "stagger") {
+    if (boss.staggerFresh) {
+      boss.staggerFresh = false;
+      return;
+    }
+    boss.timer -= dt;
+    if (boss.timer <= 0) {
+      boss.state = "idle";
+      boss.poise = CONFIG.boss.maxPoise;
+      boss.timer = 0.3;
+      boss.duration = boss.timer;
+    }
+    return;
+  }
   boss.timer -= dt;
   if (boss.state === "idle") {
     const distance = player.x - boss.x;
@@ -277,7 +355,7 @@ function updateBoss(dt) {
           ? boss.x + boss.direction * CONFIG.boss.width / 2
           : boss.zone.x + boss.zone.width / 2;
         spawnParticles(x, CONFIG.world.groundY - 12, "#d4d46b", 20);
-        effects.shake = CONFIG.effects.shakeDuration;
+        startShake(CONFIG.effects.shakeDuration, CONFIG.effects.shakeStrength);
       } else if (boss.state === "active") {
         boss.state = "recovery";
         boss.duration = attack.recovery * (boss.phase === 2 ? CONFIG.boss.phaseTwoTiming : 1);
@@ -324,6 +402,7 @@ function update(dt) {
   player.attackCooldown = Math.max(0, player.attackCooldown - dt);
   player.invulnerable = Math.max(0, player.invulnerable - dt);
   player.flash = Math.max(0, player.flash - dt);
+  boss.reactionTime = Math.max(0, boss.reactionTime - dt);
 
   if (direction && player.dodge === 0) player.facing = direction;
   if (pressed.has("jump") && grounded) player.vy = -config.jumpSpeed;
@@ -344,12 +423,13 @@ function update(dt) {
   if (player.y === CONFIG.world.groundY && player.vy > 0) player.vy = 0;
 
   const attackElapsed = config.attackDuration - player.attack;
-  if (player.attack > 0 && !player.attackHit && attackElapsed >= config.attackStart && attackElapsed <= config.attackEnd && overlaps(swordBox(), bossBox())) {
+  const sword = swordBox();
+  const body = bossBox();
+  if (player.attack > 0 && !player.attackHit && attackElapsed >= config.attackStart && attackElapsed <= config.attackEnd && overlaps(sword, body)) {
     player.attackHit = true;
     const damage = Math.min(config.attackDamage, boss.health);
     boss.health -= damage;
-    boss.flash = 0.15;
-    impact(player.x + player.facing * config.attackRange * 0.75, player.y - 42, damage, "#f5e6a3");
+    hitBoss(contactPoint(sword, body, player.facing), damage);
     if (boss.health <= CONFIG.boss.maxHealth / 2) boss.phase = 2;
     if (boss.health === 0) {
       finish(true);
@@ -374,6 +454,63 @@ function drawSprite(image, x, y, width, height, flip = false) {
   ctx.translate(x, y);
   if (flip) ctx.scale(-1, 1);
   ctx.drawImage(image, -width / 2, -height, width, height);
+  ctx.restore();
+}
+
+function tintedFrame(image, color) {
+  let frames = tintedFrames.get(image);
+  if (!frames) {
+    frames = new Map();
+    tintedFrames.set(image, frames);
+  }
+  if (!frames.has(color)) {
+    const frame = document.createElement("canvas");
+    frame.width = image.width;
+    frame.height = image.height;
+    const frameCtx = frame.getContext("2d");
+    frameCtx.drawImage(image, 0, 0);
+    frameCtx.globalCompositeOperation = "source-in";
+    frameCtx.fillStyle = color;
+    frameCtx.fillRect(0, 0, frame.width, frame.height);
+    frames.set(color, frame);
+  }
+  return frames.get(color);
+}
+
+function bossReactionPose() {
+  if (boss.reactionTime <= 0) return { scaleX: 1, scaleY: 1, nudge: 0 };
+  const elapsed = CONFIG.boss.reactionDuration - boss.reactionTime;
+  const envelope = Math.exp(-9 * elapsed) * (1 - elapsed / CONFIG.boss.reactionDuration);
+  const wobble = envelope * Math.cos(elapsed * Math.PI * 20);
+  return {
+    scaleX: 1 - 0.13 * wobble,
+    scaleY: 1 + 0.15 * wobble,
+    nudge: boss.reactionDirection * CONFIG.boss.reactionNudge * Math.max(0, 1 - elapsed / CONFIG.boss.nudgeRecovery)
+  };
+}
+
+function drawBoss(sprite) {
+  const pose = bossReactionPose();
+  ctx.save();
+  ctx.translate(boss.x + pose.nudge, CONFIG.world.groundY + 2);
+  if (boss.state === "stagger") {
+    const elapsed = CONFIG.boss.staggerDuration - boss.timer;
+    const remaining = Math.max(0, boss.timer / CONFIG.boss.staggerDuration);
+    ctx.rotate(Math.sin(elapsed * 18) * 0.1 * remaining);
+    ctx.scale(1.05, 0.94);
+  }
+  ctx.scale(pose.scaleX, pose.scaleY);
+  const elapsed = CONFIG.boss.reactionDuration - boss.reactionTime;
+  if (boss.reactionTime > 0 && elapsed < CONFIG.boss.flashDuration) {
+    drawSprite(tintedFrame(sprite.image, "#ffffff"), 0, 0, 348, 180, sprite.flip);
+  } else {
+    drawSprite(sprite.image, 0, 0, 348, 180, sprite.flip);
+    const tintElapsed = elapsed - CONFIG.boss.flashDuration;
+    if (boss.reactionTime > 0 && tintElapsed < CONFIG.boss.tintDuration) {
+      ctx.globalAlpha = 0.65 * (1 - tintElapsed / CONFIG.boss.tintDuration);
+      drawSprite(tintedFrame(sprite.image, boss.reactionColor), 0, 0, 348, 180, sprite.flip);
+    }
+  }
   ctx.restore();
 }
 
@@ -507,6 +644,13 @@ function drawEffects() {
     ctx.fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);
   }
   ctx.globalAlpha = 1;
+  for (const droplet of effects.droplets) {
+    ctx.fillStyle = droplet.color;
+    ctx.fillRect(Math.round(droplet.x), Math.round(droplet.y), droplet.size, droplet.size + 3);
+    ctx.fillStyle = "#dbd988";
+    ctx.fillRect(Math.round(droplet.x + 1), Math.round(droplet.y + 1), 2, 2);
+  }
+  ctx.globalAlpha = 1;
   ctx.textAlign = "center";
   ctx.font = "bold 15px monospace";
   for (const number of effects.numbers) {
@@ -517,8 +661,20 @@ function drawEffects() {
   ctx.globalAlpha = 1;
 }
 
+function drawStains() {
+  for (const stain of effects.stains) {
+    ctx.globalAlpha = Math.min(0.8, stain.life);
+    ctx.fillStyle = stain.color;
+    const x = Math.round(stain.x);
+    const y = CONFIG.world.groundY + 2;
+    ctx.fillRect(x - stain.size * 2, y + 2, stain.size * 4, 3);
+    ctx.fillRect(x - stain.size, y, stain.size * 2, 7);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function currentBossSprite(time) {
-  if (boss.attack === "spew" && boss.state !== "idle") {
+  if (boss.attack === "spew" && (boss.state === "warning" || boss.state === "active" || boss.state === "recovery")) {
     let index = 5;
     if (boss.state === "warning") index = Math.min(2, Math.floor((1 - boss.timer / boss.duration) * 3));
     if (boss.state === "active") index = 3 + Math.min(1, Math.floor((1 - boss.timer / boss.duration) * 2));
@@ -537,7 +693,7 @@ function render(time) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.save();
   if (effects.shake > 0) {
-    const strength = CONFIG.effects.shakeStrength * effects.shake / CONFIG.effects.shakeDuration;
+    const strength = effects.shakeStrength * effects.shake / effects.shakeDuration;
     ctx.translate(Math.round((Math.random() * 2 - 1) * strength), Math.round((Math.random() * 2 - 1) * strength));
   }
   ctx.fillStyle = "#161914";
@@ -548,13 +704,17 @@ function render(time) {
   for (let x = 0; x < canvas.width; x += 64) ctx.fillRect(x, CONFIG.world.groundY + 22, 24, 1);
   ctx.imageSmoothingEnabled = false;
 
+  drawStains();
   drawDanger(time);
   const bossSprite = currentBossSprite(time);
-  ctx.save();
-  if (boss.flash > 0) ctx.filter = "brightness(2.5)";
-  drawSprite(bossSprite.image, boss.x, CONFIG.world.groundY + 2, 348, 180, bossSprite.flip);
-  ctx.restore();
+  drawBoss(bossSprite);
   drawBossSplash(time);
+  if (boss.state === "stagger") {
+    ctx.fillStyle = "#f4d296";
+    ctx.textAlign = "center";
+    ctx.font = "bold 13px monospace";
+    ctx.fillText("STAGGERED", boss.x, CONFIG.world.groundY - 205);
+  }
 
   const animation = animations[player.animation];
   const frameIndex = player.animation === "attack"
