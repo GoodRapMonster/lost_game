@@ -28,6 +28,7 @@ let fightState;
 let debug = false;
 let sprites;
 let previousTime = 0;
+let effects;
 
 function reset() {
   player = {
@@ -39,6 +40,7 @@ function reset() {
     dodge: 0,
     cooldown: 0,
     attack: 0,
+    attackCooldown: 0,
     attackHit: false,
     invulnerable: 0,
     flash: 0,
@@ -60,6 +62,7 @@ function reset() {
     flash: 0
   };
   fightState = "playing";
+  effects = { hitPause: 0, shake: 0, particles: [], numbers: [] };
   held.clear();
   pressed.clear();
   result.hidden = true;
@@ -185,6 +188,44 @@ function overlaps(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = CONFIG.effects.particleSpeed * (0.4 + Math.random() * 0.6);
+    effects.particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - CONFIG.effects.particleSpeed * 0.45,
+      life: 0.3 + Math.random() * 0.3,
+      size: 2 + Math.floor(Math.random() * 4),
+      color
+    });
+  }
+}
+
+function impact(x, y, damage, color) {
+  spawnParticles(x, y, color, 12);
+  effects.numbers.push({ x, y, damage, color, life: 0.7 });
+  effects.hitPause = CONFIG.effects.hitPause;
+  effects.shake = CONFIG.effects.shakeDuration;
+}
+
+function updateEffects(dt) {
+  effects.shake = Math.max(0, effects.shake - dt);
+  for (const particle of effects.particles) {
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    particle.vy += CONFIG.effects.particleGravity * dt;
+    particle.life -= dt;
+  }
+  effects.particles = effects.particles.filter(particle => particle.life > 0);
+  for (const number of effects.numbers) {
+    number.y -= CONFIG.effects.numberRiseSpeed * dt;
+    number.life -= dt;
+  }
+  effects.numbers = effects.numbers.filter(number => number.life > 0);
+}
+
 function finish(won) {
   fightState = won ? "won" : "lost";
   document.querySelector("#result-label").textContent = won ? "THE HOLLOW FALLS SILENT" : "THE HOLLOW CLAIMS ANOTHER";
@@ -232,6 +273,11 @@ function updateBoss(dt) {
         boss.state = "active";
         boss.timer = attack.active;
         boss.duration = attack.active;
+        const x = boss.attack === "spew"
+          ? boss.x + boss.direction * CONFIG.boss.width / 2
+          : boss.zone.x + boss.zone.width / 2;
+        spawnParticles(x, CONFIG.world.groundY - 12, "#d4d46b", 20);
+        effects.shake = CONFIG.effects.shakeDuration;
       } else if (boss.state === "active") {
         boss.state = "recovery";
         boss.duration = attack.recovery * (boss.phase === 2 ? CONFIG.boss.phaseTwoTiming : 1);
@@ -248,6 +294,7 @@ function updateBoss(dt) {
         player.health = Math.max(0, player.health - attack.damage);
         player.invulnerable = CONFIG.player.invulnerability;
         player.flash = 0.2;
+        impact(player.x, player.y - CONFIG.player.height / 2, attack.damage, "#ff9c82");
         if (player.health === 0) finish(false);
       }
     }
@@ -263,6 +310,7 @@ function update(dt) {
     debug = !debug;
     debugStatus.textContent = debug ? "HITBOXES ON" : "HITBOXES OFF";
   }
+  updateEffects(dt);
   if (fightState !== "playing") {
     pressed.clear();
     return;
@@ -273,6 +321,7 @@ function update(dt) {
   player.cooldown = Math.max(0, player.cooldown - dt);
   player.dodge = Math.max(0, player.dodge - dt);
   player.attack = Math.max(0, player.attack - dt);
+  player.attackCooldown = Math.max(0, player.attackCooldown - dt);
   player.invulnerable = Math.max(0, player.invulnerable - dt);
   player.flash = Math.max(0, player.flash - dt);
 
@@ -282,8 +331,9 @@ function update(dt) {
     player.dodge = config.dodgeDuration;
     player.cooldown = config.dodgeCooldown;
   }
-  if ((held.has("attack") || pressed.has("attack")) && player.attack === 0) {
+  if ((held.has("attack") || pressed.has("attack")) && player.attackCooldown === 0) {
     player.attack = config.attackDuration;
+    player.attackCooldown = config.attackDuration + config.attackRecovery;
     player.attackHit = false;
   }
 
@@ -296,8 +346,10 @@ function update(dt) {
   const attackElapsed = config.attackDuration - player.attack;
   if (player.attack > 0 && !player.attackHit && attackElapsed >= config.attackStart && attackElapsed <= config.attackEnd && overlaps(swordBox(), bossBox())) {
     player.attackHit = true;
-    boss.health = Math.max(0, boss.health - config.attackDamage);
+    const damage = Math.min(config.attackDamage, boss.health);
+    boss.health -= damage;
     boss.flash = 0.15;
+    impact(player.x + player.facing * config.attackRange * 0.75, player.y - 42, damage, "#f5e6a3");
     if (boss.health <= CONFIG.boss.maxHealth / 2) boss.phase = 2;
     if (boss.health === 0) {
       finish(true);
@@ -354,10 +406,18 @@ function drawHud() {
   ctx.fillStyle = boss.phase === 2 ? "#f8a18e" : "#a8a99a";
   ctx.font = "10px monospace";
   ctx.fillText(boss.phase === 2 ? "PHASE 02  /  ENRAGED" : "PHASE 01", 936, 58);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#a8a99a";
+  ctx.fillText("SWORD", 24, 58);
+  ctx.fillStyle = "#303328";
+  ctx.fillRect(65, 51, 100, 6);
+  ctx.fillStyle = "#d4e287";
+  const readiness = 1 - player.attackCooldown / (CONFIG.player.attackDuration + CONFIG.player.attackRecovery);
+  ctx.fillRect(65, 51, 100 * Math.max(0, Math.min(1, readiness)), 6);
+  ctx.fillStyle = "#a8a99a";
+  ctx.fillText(player.attackCooldown > 0 ? "RECOVERING" : "READY", 172, 58);
   if (player.cooldown > 0) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#a8a99a";
-    ctx.fillText("DODGE RECHARGING", 24, 58);
+    ctx.fillText("DODGE RECHARGING", 24, 74);
   }
 }
 
@@ -366,7 +426,7 @@ function drawDanger(time) {
   const zone = boss.zone;
   const warning = boss.state === "warning";
   ctx.save();
-  ctx.fillStyle = warning ? `rgba(255, 91, 77, ${0.14 + 0.07 * (1 + Math.sin(time / 100))})` : "rgba(242, 113, 66, 0.65)";
+  ctx.fillStyle = warning ? `rgba(255, 91, 77, ${0.14 + 0.07 * (1 + Math.sin(time / 100))})` : "rgba(165, 176, 76, 0.28)";
   ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
   ctx.strokeStyle = warning ? "#ff8e79" : "#ffd08b";
   ctx.lineWidth = 2;
@@ -384,6 +444,77 @@ function drawDanger(time) {
     ctx.fillRect(CONFIG.world.width / 2 - 75, 96, 150 * (1 - boss.timer / boss.duration), 4);
   }
   ctx.restore();
+}
+
+function drawBossSplash(time) {
+  if (boss.state !== "active") return;
+  const zone = boss.zone;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(zone.x, zone.y, zone.width, zone.height);
+  ctx.clip();
+  if (boss.attack === "slam") {
+    drawSprite(sprites.bossSlam[3], boss.x, CONFIG.world.groundY, 310, 60);
+  } else if (boss.attack === "eruption") {
+    drawSprite(sprites.bossSlam[4], zone.x + zone.width / 2, CONFIG.world.groundY, zone.width, zone.height);
+  }
+  const ground = CONFIG.world.groundY;
+  const columns = 16;
+  const step = zone.width / columns;
+  ctx.fillStyle = "#889f3f";
+  ctx.beginPath();
+  ctx.moveTo(zone.x, ground);
+  for (let i = 0; i <= columns; i++) {
+    const height = 4 + (Math.sin(time / 110 + i * 1.9) + 1) * Math.min(7, zone.height / 8);
+    ctx.lineTo(zone.x + i * step, ground - height);
+  }
+  ctx.lineTo(zone.x + zone.width, ground);
+  ctx.closePath();
+  ctx.fill();
+  for (let i = 0; i < 18; i++) {
+    const x = zone.x + ((i * 43 + time * (0.03 + (i % 3) * 0.01)) % zone.width);
+    const arc = Math.abs(Math.sin(time / 180 + i * 1.7));
+    const y = ground - 8 - arc * zone.height * (boss.attack === "eruption" ? 0.8 : 0.6);
+    const size = 3 + (i % 3) * 2;
+    ctx.fillStyle = i % 2 ? "#c4d16a" : "#e5e9a1";
+    ctx.fillRect(Math.round(x), Math.round(y), size, size);
+  }
+  ctx.restore();
+}
+
+function drawSword() {
+  const elapsed = CONFIG.player.attackDuration - player.attack;
+  if (player.attack <= 0 || elapsed < CONFIG.player.attackStart || elapsed > CONFIG.player.attackEnd) return;
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.scale(player.facing, 1);
+  ctx.strokeStyle = "#d5edec";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(37, -62);
+  ctx.quadraticCurveTo(86, -50, 67, -10);
+  ctx.stroke();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawEffects() {
+  for (const particle of effects.particles) {
+    ctx.fillStyle = particle.color;
+    ctx.globalAlpha = Math.min(1, particle.life * 4);
+    ctx.fillRect(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "center";
+  ctx.font = "bold 15px monospace";
+  for (const number of effects.numbers) {
+    ctx.globalAlpha = Math.min(1, number.life * 3);
+    ctx.fillStyle = number.color;
+    ctx.fillText(`-${number.damage}`, number.x, number.y);
+  }
+  ctx.globalAlpha = 1;
 }
 
 function currentBossSprite(time) {
@@ -404,6 +535,11 @@ function render(time) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  if (effects.shake > 0) {
+    const strength = CONFIG.effects.shakeStrength * effects.shake / CONFIG.effects.shakeDuration;
+    ctx.translate(Math.round((Math.random() * 2 - 1) * strength), Math.round((Math.random() * 2 - 1) * strength));
+  }
   ctx.fillStyle = "#161914";
   ctx.fillRect(0, CONFIG.world.groundY + 1, canvas.width, canvas.height - CONFIG.world.groundY);
   ctx.fillStyle = "#4e5542";
@@ -418,6 +554,7 @@ function render(time) {
   if (boss.flash > 0) ctx.filter = "brightness(2.5)";
   drawSprite(bossSprite.image, boss.x, CONFIG.world.groundY + 2, 348, 180, bossSprite.flip);
   ctx.restore();
+  drawBossSplash(time);
 
   const animation = animations[player.animation];
   const frameIndex = player.animation === "attack"
@@ -428,7 +565,8 @@ function render(time) {
   if (player.dodge > 0) ctx.globalAlpha = 0.65;
   drawSprite(sprites[player.animation][frameIndex], player.x, player.y + 2, 130, 110, player.facing < 0);
   ctx.restore();
-  drawHud();
+  drawSword();
+  drawEffects();
 
   if (debug) {
     ctx.lineWidth = 2;
@@ -448,12 +586,18 @@ function render(time) {
       ctx.strokeRect(boss.zone.x, boss.zone.y, boss.zone.width, boss.zone.height);
     }
   }
+  ctx.restore();
+  drawHud();
 }
 
 function tick(time) {
   const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.05) : 0;
   previousTime = time;
-  update(dt);
+  if (effects.hitPause > 0 && !pressed.has("reset")) {
+    effects.hitPause = Math.max(0, effects.hitPause - dt);
+  } else {
+    update(dt);
+  }
   render(time);
   requestAnimationFrame(tick);
 }
